@@ -216,20 +216,39 @@
     }
   };
 
+  const openCamera = (constraints) => navigator.mediaDevices.getUserMedia(constraints);
+
   document.querySelector("#ai-camera")?.addEventListener("click", async () => {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setStatus(
+        "Kamera yalnızca https ile açılır. Adresi https://salondeniz.com.tr olarak açın veya fotoğraf / yüz şekli kullanın."
+      );
+      return;
+    }
     try {
       setStatus("Kamera açılıyor...");
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 1280 } },
-        audio: false,
-      });
+      let stream;
+      try {
+        stream = await openCamera({ video: { facingMode: "user" }, audio: false });
+      } catch {
+        stream = await openCamera({ video: true, audio: false });
+      }
+      video.setAttribute("playsinline", "true");
+      video.muted = true;
       video.srcObject = stream;
       video.hidden = false;
       canvas.hidden = true;
       await video.play();
       setStatus("Kareye gir, ardından Kareyi analiz et tuşuna bas.");
-    } catch {
-      setStatus("Kamera izni verilmedi. Fotoğraf yükleyebilir veya yüz şeklini seçebilirsin.");
+    } catch (err) {
+      const name = err && err.name;
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        setStatus("Kamera izni verilmedi. Fotoğraf yükleyebilir veya yüz şekli seçebilirsin.");
+      } else if (name === "NotFoundError" || name === "OverconstrainedError") {
+        setStatus("Kamera bulunamadı. Fotoğraf yükle veya yüz şekli seç.");
+      } else {
+        setStatus("Kamera açılamadı. Fotoğraf yükleyebilir veya yüz şekli seçebilirsin.");
+      }
     }
   });
 
