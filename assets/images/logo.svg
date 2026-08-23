@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 268" role="img" aria-label="Salon Deniz">
+  <defs>
+    <linearGradient id="bw" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#C8C8C8"/>
+    </linearGradient>
+  </defs>
+  <polygon points="120,10 230,250 10,250" fill="none" stroke="url(#bw)" stroke-width="5"/>
+  <polygon points="120,38 208,236 32,236" fill="none" stroke="#E30613" stroke-width="1.35" opacity=".9"/>
+  <g transform="translate(108,78)">
+    <rect x="0" y="0" width="12" height="36" rx="6" fill="none" stroke="#fff" stroke-width="1.6"/>
+    <path d="M1 8h10M1 18h10M1 28h10" stroke="#E30613" stroke-width="2.2"/>
+  </g>
+  <text x="120" y="158" text-anchor="middle" font-family="Arial Black, Arial, Helvetica, sans-serif" font-size="34" font-weight="700" fill="#fff" letter-spacing="5">DENİZ</text>
+  <text x="120" y="184" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#fff" letter-spacing="7">SALON</text>
+  <text x="120" y="204" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="8" fill="#E30613" letter-spacing="3.2">SİYAH BEYAZ</text>
+</svg>
