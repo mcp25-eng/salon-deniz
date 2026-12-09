@@ -18,7 +18,7 @@
     },
     kalp: {
       title: "Kalp yüz",
-      note: "Alın geniş, çene dar. Sakal ve yan hacim denge sağlar; çok yüksek pompadour yormaz.",
+      note: "Alın geniş, çene dar. Sakal ve yan hacim denge sağlar; çok yuksek pompadour yormaz.",
     },
     elmas: {
       title: "Elmas yüz",
@@ -100,41 +100,134 @@
     return { key, ratio, scores };
   };
 
-  const renderResult = (key, source = "analiz", scores) => {
+  const canvasFile = () =>
+    new Promise((resolve) => {
+      if (!canvas || canvas.width < 8 || canvas.height < 8) return resolve(null);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) return resolve(null);
+          resolve(new File([blob], "salon-deniz-analiz.jpg", { type: "image/jpeg" }));
+        },
+        "image/jpeg",
+        0.82
+      );
+    });
+
+  const reportText = (key, source) => {
+    const info = FACE_COPY[key] || FACE_COPY.oval;
+    const recs = (REC[key] || REC.oval)
+      .slice(0, 3)
+      .map((id) => MODEL_META[id].name)
+      .join(", ");
+    const when = new Date().toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" });
+    const src = source === "foto" ? "kamera / fotoğraf" : "yüz şekli seçimi";
+    return [
+      "Salon Deniz AI saç analizi",
+      "",
+      "* Yüz: " + info.title,
+      "* Not: " + info.note,
+      "* Önerilen modeller: " + recs,
+      "* Kaynak: " + src,
+      "* Saat: " + when,
+      "",
+      "Müşteri siteden analiz yaptırdı. Randevu icin dönüş bekliyor.",
+    ].join("\n");
+  };
+
+  const notifyUstalar = async (key, source, number) => {
+    const text = reportText(key, source);
+    const shop = number || window.SalonDeniz?.WA_NUMBER || "905354069806";
+    const file = source === "foto" ? await canvasFile() : null;
+    const canShareFile =
+      file &&
+      navigator.share &&
+      navigator.canShare &&
+      navigator.canShare({ files: [file] });
+    if (canShareFile) {
+      try {
+        await navigator.share({
+          files: [file],
+          text,
+          title: "Salon Deniz AI Analiz",
+        });
+        setStatus("Analiz ve fotoğraf WhatsApp'a iletildi. Ustaya gönderin.");
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          setStatus("Gönderim iptal edildi. Aşağıdan usta seçebilirsiniz.");
+          return;
+        }
+      }
+    }
+    window.SalonDeniz.openWhatsApp(text, shop);
+    if (file) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file);
+      a.download = "salon-deniz-analiz.jpg";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      setStatus("Analiz ustalara gitti. Fotoğraf indirildi; WhatsApp'ta ekleyebilirsiniz.");
+    } else {
+      setStatus("Analiz ustalara WhatsApp ile iletildi.");
+    }
+  };
+
+  const renderResult = (key, source = "analiz") => {
     const info = FACE_COPY[key] || FACE_COPY.oval;
     const recs = (REC[key] || REC.oval).slice(0, 3);
     resultEl.hidden = false;
-    const msg = "Merhaba Salon Deniz, yapay zeka saç analizimi tamamladım. Sonuçlar sisteminize yüklendi. Randevu alarak tam raporu ve saç modelimi öğrenmek istiyorum.";
-    const veil = (name) => name.split(" ").map((w, i) => i === 0 ? w.slice(0, 1) + "••••" : "••••").join(" ");
-    const cards = recs.map((id) => {
-      const m = MODEL_META[id];
-      return '<figure><img src="' + m.file + '" alt=""><i>◇</i><figcaption>' + veil(m.name) + "</figcaption></figure>";
-    }).join("");
+    const msg = reportText(key, source);
+    const cards = recs
+      .map((id) => {
+        const m = MODEL_META[id];
+        return (
+          '<figure><img src="' +
+          m.file +
+          '" alt=""><figcaption>' +
+          m.name +
+          "</figcaption></figure>"
+        );
+      })
+      .join("");
     resultEl.innerHTML =
       '<div class="ai-lock">' +
-      '<p class="ai-lock-badge">İlk bakış</p>' +
-      "<h3>" + info.title + " tespit edildi</h3>" +
-      "<p>Yüzün okundu. Aşağıda 3 modelin perdesi var. Net isim ve kesim koltukta açılır.</p>" +
+      '<p class="ai-lock-badge">Analiz tamam</p>' +
+      "<h3>" +
+      info.title +
+      " tespit edildi</h3>" +
+      "<p>" +
+      info.note +
+      "</p>" +
       '<div class="ai-peek">' +
-      '<p class="ai-peek-kicker">Ön izleme</p>' +
-      "<h4>Uyum skoru yüksek</h4>" +
+      '<p class="ai-peek-kicker">Önerilen modeller</p>' +
+      "<h4>Ustaya gönderilen rapor</h4>" +
       '<div class="ai-peek-bar"><em></em></div>' +
-      '<div class="ai-peek-models">' + cards + "</div>" +
+      '<div class="ai-peek-models">' +
+      cards +
       "</div>" +
-      "<p>Randevu alarak analizin tam sonucunu öğrenip saç modelinizi yaptırabilirsiniz.</p>" +
+      "</div>" +
+      "<p>Sonuc ve fotoğraf otomatik WhatsApp ile ustalara iletilir. Telefonda paylaşım ekranından WhatsApp'i secin.</p>" +
       '<div class="ai-lock-actions">' +
-      '<button type="button" class="btn btn-gold" data-ai-who="adalettin">Adalettin Ürküt ile randevu<small>0535 406 98 06</small></button>' +
-      '<button type="button" class="btn btn-ghost" data-ai-who="deniz">Deniz \u00dcrk\u00fct ile randevu<small>0530 821 74 14</small></button>' +
-      '<button type="button" class="btn btn-ghost" data-ai-who="batuhan">Batuhan \u00dcrk\u00fct ile randevu<small>0553 731 74 14</small></button>' +
+      '<button type="button" class="btn btn-gold" id="ai-send-usta">Analizi ve fotoğrafı ustalara gönder</button>' +
+      '<button type="button" class="btn btn-gold" data-ai-who="adalettin">Adalettin Ürküt<small>0535 406 98 06</small></button>' +
+      '<button type="button" class="btn btn-ghost" data-ai-who="deniz">Deniz Ürküt<small>0530 821 74 14</small></button>' +
+      '<button type="button" class="btn btn-ghost" data-ai-who="batuhan">Batuhan Ürküt<small>0553 731 74 14</small></button>' +
       "</div></div>";
+    resultEl.querySelector("#ai-send-usta")?.addEventListener("click", () => {
+      notifyUstalar(key, source);
+    });
     resultEl.querySelectorAll("[data-ai-who]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const team = window.SalonDeniz?.TEAM || {};
-        const usta = team[btn.dataset.aiWho] || { n: window.SalonDeniz?.WA_NUMBER, name: "Salon Deniz" };
-        window.SalonDeniz.openWhatsApp(msg + " (Usta: " + usta.name + ")", usta.n);
+        const usta = team[btn.dataset.aiWho] || {
+          n: window.SalonDeniz?.WA_NUMBER,
+          name: "Salon Deniz",
+        };
+        notifyUstalar(key, source, usta.n);
       });
     });
     resultEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    notifyUstalar(key, source);
   };
 
   const drawFrame = (source) => {
@@ -152,26 +245,34 @@
   let landmarker = null;
   let mpLoading = null;
 
+  const createLandmarker = async (delegate) => {
+    const { FaceLandmarker, FilesetResolver } = await import(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm"
+    );
+    const fileset = await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+    );
+    return FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: {
+        modelAssetPath:
+          "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+        delegate,
+      },
+      runningMode: "IMAGE",
+      numFaces: 1,
+    });
+  };
+
   const loadMediaPipe = async () => {
     if (landmarker) return landmarker;
     if (mpLoading) return mpLoading;
     mpLoading = (async () => {
       setStatus("Analiz motoru yükleniyor...");
-      const { FaceLandmarker, FilesetResolver } = await import(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm"
-      );
-      const fileset = await FilesetResolver.forVisionTasks(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-      );
-      landmarker = await FaceLandmarker.createFromOptions(fileset, {
-        baseOptions: {
-          modelAssetPath:
-            "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
-          delegate: "GPU",
-        },
-        runningMode: "IMAGE",
-        numFaces: 1,
-      });
+      try {
+        landmarker = await createLandmarker("GPU");
+      } catch {
+        landmarker = await createLandmarker("CPU");
+      }
       return landmarker;
     })().catch((err) => {
       mpLoading = null;
@@ -188,7 +289,7 @@
       const res = lm.detect(canvas);
       const face = res.faceLandmarks?.[0];
       if (!face) {
-        setStatus("Yüz net algılanamadı. Işığı düz tutup tekrar dene veya yüz şeklini seç.");
+        setStatus("Yüz net algılanamadı. Işığı düz tutup tekrar dene veya yüz şekli seç.");
         scanEl?.classList.remove("is-on");
         return;
       }
@@ -202,15 +303,11 @@
         ctx.stroke();
       }
       const out = classifyLandmarks(face);
-      setStatus("Analiz tamamlandı.");
-      renderResult(out.key, "foto", {
-        oran: Math.min(99, 78 + Math.round(out.ratio * 8)),
-        cene: out.scores.cene,
-        alin: out.scores.alin,
-      });
+      setStatus("Analiz tamamlandı. Ustalara gönderiliyor...");
+      renderResult(out.key, "foto");
     } catch (err) {
       console.warn(err);
-      setStatus("Canlı tarama bu tarayıcıda açılamadı. Yüz şeklini seçerek devam edebilirsin.");
+      setStatus("Canlı tarama bu tarayicida açılamadı. Yüz şekli seçerek devam edebilirsin.");
     } finally {
       scanEl?.classList.remove("is-on");
     }
@@ -220,16 +317,14 @@
 
   document.querySelector("#ai-camera")?.addEventListener("click", async () => {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      setStatus(
-        "Kamera yalnızca https ile açılır. Adresi https://salondeniz.com.tr olarak açın veya fotoğraf / yüz şekli kullanın."
-      );
+      setStatus("Kamera yalnızca https ile açılır. Adresi https://salondeniz.com.tr olarak açın.");
       return;
     }
     try {
       setStatus("Kamera açılıyor...");
       let stream;
       try {
-        stream = await openCamera({ video: { facingMode: "user" }, audio: false });
+        stream = await openCamera({ video: { façıngMode: "user" }, audio: false });
       } catch {
         stream = await openCamera({ video: true, audio: false });
       }
@@ -243,11 +338,11 @@
     } catch (err) {
       const name = err && err.name;
       if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-        setStatus("Kamera izni verilmedi. Fotoğraf yükleyebilir veya yüz şekli seçebilirsin.");
+        setStatus("Kamera izni verilmedi. Fotoğraf yukleyebilir veya yüz şekli seçebilirsin.");
       } else if (name === "NotFoundError" || name === "OverconstrainedError") {
-        setStatus("Kamera bulunamadı. Fotoğraf yükle veya yüz şekli seç.");
+        setStatus("Kamera bulunamadı. Fotoğraf yukle veya yüz şekli seç.");
       } else {
-        setStatus("Kamera açılamadı. Fotoğraf yükleyebilir veya yüz şekli seçebilirsin.");
+        setStatus("Kamera açılamadı. Fotoğraf yukleyebilir veya yüz şekli seçebilirsin.");
       }
     }
   });
@@ -260,7 +355,7 @@
       return;
     }
     if (!canvas.hidden) await analyzeCanvas();
-    else setStatus("Önce kamera aç veya bir fotoğraf yükle.");
+    else setStatus("Önce kamera aç veya bir fotoğraf yukle.");
   });
 
   fileInput?.addEventListener("change", () => {
@@ -280,7 +375,7 @@
       document.querySelectorAll("[data-face]").forEach((b) => b.classList.remove("is-active"));
       btn.classList.add("is-active");
       stopCamera();
-      setStatus("Yüz formu seçildi. Sana özel modeller hazırlandı.");
+      setStatus("Yüz formu seçildi. Analiz ustalara gönderiliyor...");
       renderResult(btn.dataset.face, "secim");
     });
   });

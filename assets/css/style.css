@@ -602,7 +602,6 @@ section { padding: 56px 0; position: relative; overflow: hidden; isolation: isol
 }
 .ai-peek-models img {
   width: 100%; height: 100%; object-fit: cover; object-position: top;
-  filter: blur(7px) saturate(.85); transform: scale(1.08);
 }
 .ai-peek-models figcaption {
   position: absolute; left: 0; right: 0; bottom: 0;
