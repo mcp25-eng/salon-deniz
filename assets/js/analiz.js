@@ -65,7 +65,11 @@
     if (video) video.srcObject = null;
   };
 
-  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const px = (a, b) => {
+    const dx = (a.x - b.x) * canvas.width;
+    const dy = (a.y - b.y) * canvas.height;
+    return Math.hypot(dx, dy);
+  };
 
   const classifyLandmarks = (lm) => {
     const top = lm[10];
@@ -76,28 +80,43 @@
     const jawR = lm[397] || lm[400];
     const cheekL = lm[93] || lm[132];
     const cheekR = lm[323] || lm[361];
-    const browL = lm[54] || lm[21];
-    const browR = lm[284] || lm[251];
-    const faceW = dist(left, right);
-    const faceH = dist(top, chin);
-    const jawW = dist(jawL, jawR);
-    const cheekW = dist(cheekL, cheekR);
-    const foreheadW = dist(browL, browR);
-    const ratio = faceH / Math.max(faceW, 0.0001);
-    const jawToCheek = jawW / Math.max(cheekW, 0.0001);
-    const foreheadToJaw = foreheadW / Math.max(jawW, 0.0001);
-    let key = "oval";
-    if (ratio > 1.62 && jawToCheek > 0.9) key = "uzun";
-    else if (foreheadToJaw > 1.12 && jawToCheek < 0.9) key = "kalp";
-    else if (cheekW > jawW * 1.08 && cheekW > foreheadW * 1.06) key = "elmas";
-    else if (ratio < 1.28 && jawToCheek > 0.92) key = "kare";
-    else if (ratio < 1.32 && jawToCheek < 0.92) key = "yuvarlak";
-    const scores = {
-      oran: Math.min(99, Math.round(52 + Math.abs(1.45 - ratio) * 40)),
-      cene: Math.min(99, Math.round(58 + Math.abs(1 - jawToCheek) * 80)),
-      alin: Math.min(99, Math.round(60 + Math.abs(1 - foreheadToJaw) * 55)),
+    const browL = lm[70] || lm[54] || lm[21];
+    const browR = lm[300] || lm[284] || lm[251];
+    const faceW = px(left, right);
+    const faceH = px(top, chin);
+    const jawW = px(jawL, jawR);
+    const cheekW = px(cheekL, cheekR);
+    const foreheadW = px(browL, browR);
+    const ratio = faceH / Math.max(faceW, 1);
+    const jawToCheek = jawW / Math.max(cheekW, 1);
+    const foreheadToJaw = foreheadW / Math.max(jawW, 1);
+    const cheekBoost = cheekW / Math.max((foreheadW + jawW) / 2, 1);
+    const proto = {
+      oval: { ratio: 1.46, jawToCheek: 0.9, foreheadToJaw: 1.02, cheekBoost: 1.05 },
+      yuvarlak: { ratio: 1.2, jawToCheek: 0.95, foreheadToJaw: 1.0, cheekBoost: 1.08 },
+      kare: { ratio: 1.26, jawToCheek: 1.0, foreheadToJaw: 0.98, cheekBoost: 1.02 },
+      uzun: { ratio: 1.68, jawToCheek: 0.86, foreheadToJaw: 1.0, cheekBoost: 1.02 },
+      kalp: { ratio: 1.42, jawToCheek: 0.76, foreheadToJaw: 1.2, cheekBoost: 1.0 },
+      elmas: { ratio: 1.4, jawToCheek: 0.8, foreheadToJaw: 0.94, cheekBoost: 1.18 },
     };
-    return { key, ratio, scores };
+    const w = { ratio: 2.4, jawToCheek: 1.8, foreheadToJaw: 2, cheekBoost: 1.6 };
+    const scores = {};
+    let key = "oval";
+    let best = Infinity;
+    Object.keys(proto).forEach((name) => {
+      const p = proto[name];
+      const d =
+        w.ratio * (ratio - p.ratio) ** 2 +
+        w.jawToCheek * (jawToCheek - p.jawToCheek) ** 2 +
+        w.foreheadToJaw * (foreheadToJaw - p.foreheadToJaw) ** 2 +
+        w.cheekBoost * (cheekBoost - p.cheekBoost) ** 2;
+      scores[name] = Math.max(1, Math.round(100 - Math.sqrt(d) * 42));
+      if (d < best) {
+        best = d;
+        key = name;
+      }
+    });
+    return { key, ratio, jawToCheek, foreheadToJaw, cheekBoost, scores };
   };
 
   const canvasFile = () =>
@@ -113,29 +132,59 @@
       );
     });
 
-  const reportText = (key, source) => {
+  const pickModels = (key, metrics) => {
+    const pool = REC[key] || REC.oval;
+    const shift = metrics
+      ? Math.abs(Math.round(metrics.ratio * 17 + metrics.jawToCheek * 13 + metrics.foreheadToJaw * 11)) % pool.length
+      : 0;
+    return [...pool.slice(shift), ...pool.slice(0, shift)].slice(0, 3);
+  };
+
+  const measureLine = (m) => {
+    if (!m) return "";
+    const indeks = Math.round(m.ratio * 100);
+    const cene = Math.round((1 - m.jawToCheek) * 100);
+    const alin = Math.round((m.foreheadToJaw - 1) * 100);
+    const yanak = Math.round((m.cheekBoost - 1) * 100);
+    const ceneTxt = cene >= 0 ? "yanaktan %" + cene + " dar" : "yanaktan %" + Math.abs(cene) + " geniş";
+    const alinTxt = alin >= 0 ? "ceneden %" + alin + " geniş" : "ceneden %" + Math.abs(alin) + " dar";
+    const yanakTxt = yanak >= 0 ? "yanaklar %" + yanak + " daha geniş" : "yanaklar %" + Math.abs(yanak) + " daha dar";
+    return "Ölçüler bu yüze özel: uzunluk endeksi " + indeks + ", cene " + ceneTxt + ", alin " + alinTxt + ", " + yanakTxt + ".";
+  };
+
+  const reportText = (key, source, metrics) => {
     const info = FACE_COPY[key] || FACE_COPY.oval;
-    const recs = (REC[key] || REC.oval)
-      .slice(0, 3)
+    const recs = pickModels(key, metrics)
       .map((id) => MODEL_META[id].name)
       .join(", ");
     const when = new Date().toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" });
     const src = source === "foto" ? "kamera / fotoğraf" : "yüz şekli seçimi";
+    const rank = metrics && metrics.scores
+      ? Object.entries(metrics.scores)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([name, score]) => (FACE_COPY[name] ? FACE_COPY[name].title : name) + " " + score)
+          .join(", ")
+      : "";
     return [
       "Salon Deniz AI saç analizi",
       "",
       "* Yüz: " + info.title,
       "* Not: " + info.note,
+      metrics ? "* " + measureLine(metrics) : "",
+      rank ? "* Yakın şekiller: " + rank : "",
       "* Önerilen modeller: " + recs,
       "* Kaynak: " + src,
       "* Saat: " + when,
       "",
-      "Müşteri siteden analiz yaptırdı. Randevu icin dönüş bekliyor.",
-    ].join("\n");
+      "Müşteri siteden analiz yaptırdı. Randevu için dönüş bekliyor.",
+    ]
+      .filter(Boolean)
+      .join("\n");
   };
 
-  const notifyUstalar = async (key, source, number) => {
-    const text = reportText(key, source);
+  const notifyUstalar = async (key, source, number, metrics) => {
+    const text = reportText(key, source, metrics);
     const shop = number || window.SalonDeniz?.WA_NUMBER || "905354069806";
     const file = source === "foto" ? await canvasFile() : null;
     const canShareFile =
@@ -172,11 +221,13 @@
     }
   };
 
-  const renderResult = (key, source = "analiz") => {
+  const renderResult = (key, source = "analiz", metrics) => {
     const info = FACE_COPY[key] || FACE_COPY.oval;
-    const recs = (REC[key] || REC.oval).slice(0, 3);
+    const recs = pickModels(key, metrics);
     resultEl.hidden = false;
-    const msg = reportText(key, source);
+    const personal = metrics ? measureLine(metrics) : info.note;
+    const fit = metrics && metrics.scores ? metrics.scores[key] : null;
+    const msg = reportText(key, source, metrics);
     const cards = recs
       .map((id) => {
         const m = MODEL_META[id];
@@ -194,9 +245,11 @@
       '<p class="ai-lock-badge">Analiz tamam</p>' +
       "<h3>" +
       info.title +
-      " tespit edildi</h3>" +
+      " tespit edildi" +
+      (fit ? " · uyum " + fit : "") +
+      "</h3>" +
       "<p>" +
-      info.note +
+      personal +
       "</p>" +
       '<div class="ai-peek">' +
       '<p class="ai-peek-kicker">Önerilen modeller</p>' +
@@ -206,7 +259,7 @@
       cards +
       "</div>" +
       "</div>" +
-      "<p>Sonuc ve fotoğraf otomatik WhatsApp ile ustalara iletilir. Telefonda paylaşım ekranından WhatsApp'i secin.</p>" +
+      "<p>Sonuç ve fotoğraf otomatik WhatsApp ile ustalara iletilir. Telefonda paylaşım ekranından WhatsApp'i seçin.</p>" +
       '<div class="ai-lock-actions">' +
       '<button type="button" class="btn btn-gold" id="ai-send-usta">Analizi ve fotoğrafı ustalara gönder</button>' +
       '<button type="button" class="btn btn-gold" data-ai-who="adalettin">Adalettin Ürküt<small>0535 406 98 06</small></button>' +
@@ -214,7 +267,7 @@
       '<button type="button" class="btn btn-ghost" data-ai-who="batuhan">Batuhan Ürküt<small>0553 731 74 14</small></button>' +
       "</div></div>";
     resultEl.querySelector("#ai-send-usta")?.addEventListener("click", () => {
-      notifyUstalar(key, source);
+      notifyUstalar(key, source, null, metrics);
     });
     resultEl.querySelectorAll("[data-ai-who]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -223,11 +276,11 @@
           n: window.SalonDeniz?.WA_NUMBER,
           name: "Salon Deniz",
         };
-        notifyUstalar(key, source, usta.n);
+        notifyUstalar(key, source, usta.n, metrics);
       });
     });
     resultEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    notifyUstalar(key, source);
+    notifyUstalar(key, source, null, metrics);
   };
 
   const drawFrame = (source) => {
@@ -304,7 +357,7 @@
       }
       const out = classifyLandmarks(face);
       setStatus("Analiz tamamlandı. Ustalara gönderiliyor...");
-      renderResult(out.key, "foto");
+      renderResult(out.key, "foto", out);
     } catch (err) {
       console.warn(err);
       setStatus("Canlı tarama bu tarayicida açılamadı. Yüz şekli seçerek devam edebilirsin.");
