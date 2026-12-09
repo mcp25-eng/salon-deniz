@@ -119,18 +119,120 @@
     return { key, ratio, jawToCheek, foreheadToJaw, cheekBoost, scores };
   };
 
-  const canvasFile = () =>
-    new Promise((resolve) => {
-      if (!canvas || canvas.width < 8 || canvas.height < 8) return resolve(null);
-      canvas.toBlob(
-        (blob) => {
-          if (!blob) return resolve(null);
-          resolve(new File([blob], "salon-deniz-analiz.jpg", { type: "image/jpeg" }));
-        },
-        "image/jpeg",
-        0.82
-      );
+  const loadImg = (src) =>
+    new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = src;
     });
+
+  const drawCover = (ctx, img, x, y, w, h) => {
+    const ir = img.width / img.height;
+    const r = w / h;
+    let sx = 0;
+    let sy = 0;
+    let sw = img.width;
+    let sh = img.height;
+    if (ir > r) {
+      sw = img.height * r;
+      sx = (img.width - sw) / 2;
+    } else {
+      sh = img.width / r;
+      sy = (img.height - sh) / 2;
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+  };
+
+  const boardFile = async (key, metrics) => {
+    const ids = pickModels(key, metrics);
+    const slots = [];
+    if (canvas && canvas.width > 8 && canvas.height > 8) {
+      slots.push({ img: canvas, name: "Müşteri" });
+    }
+    for (const id of ids) {
+      const meta = MODEL_META[id];
+      if (!meta) continue;
+      try {
+        slots.push({ img: await loadImg(meta.file), name: meta.name });
+      } catch {
+        /* model görseli yoksa atla */
+      }
+    }
+    if (!slots.length) return null;
+    const W = 1080;
+    const pad = 28;
+    const head = 96;
+    const cell = Math.floor((W - pad * (slots.length + 1)) / slots.length);
+    const H = head + cell + 64;
+    const board = document.createElement("canvas");
+    board.width = W;
+    board.height = H;
+    const ctx = board.getContext("2d");
+    const info = FACE_COPY[key] || FACE_COPY.oval;
+    ctx.fillStyle = "#0a0a0a";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "600 34px sans-serif";
+    ctx.fillText("SALON DENİZ", pad, 46);
+    ctx.fillStyle = "#e30613";
+    ctx.font = "600 22px sans-serif";
+    ctx.fillText(info.title + "  ·  önerilen kesimler", pad, 78);
+    slots.forEach((slot, i) => {
+      const x = pad + i * (cell + pad);
+      const y = head;
+      ctx.fillStyle = "#161616";
+      ctx.fillRect(x, y, cell, cell);
+      drawCover(ctx, slot.img, x, y, cell, cell);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "600 20px sans-serif";
+      ctx.fillText(slot.name, x, y + cell + 34);
+    });
+    return new Promise((resolve) => {
+      board.toBlob((blob) => {
+        if (!blob) return resolve(null);
+        resolve(new File([blob], "salon-deniz-oneriler.jpg", { type: "image/jpeg" }));
+      }, "image/jpeg", 0.88);
+    });
+  };
+
+  const notifyUstalar = async (key, source, number, metrics) => {
+    const text = reportText(key, source, metrics);
+    const shop = number || window.SalonDeniz?.WA_NUMBER || "905354069806";
+    const file = await boardFile(key, metrics);
+    const canShareFile =
+      file &&
+      navigator.share &&
+      navigator.canShare &&
+      navigator.canShare({ files: [file] });
+    if (canShareFile) {
+      try {
+        await navigator.share({
+          files: [file],
+          text,
+          title: "Salon Deniz önerilen kesimler",
+        });
+        setStatus("Müşteri yüzü ve önerilen tıraş görselleri WhatsApp'a hazır. Ustaya gönderin.");
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          setStatus("Gönderim iptal edildi. Aşağıdan usta seçebilirsiniz.");
+          return;
+        }
+      }
+    }
+    window.SalonDeniz.openWhatsApp(text, shop);
+    if (file) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file);
+      a.download = "salon-deniz-oneriler.jpg";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      setStatus("Rapor WhatsApp'ta açıldı. Önerilen tıraş görseli indirildi, sohbete ekleyin.");
+    } else {
+      setStatus("Analiz ustalara WhatsApp ile iletildi.");
+    }
+  };
 
   const pickModels = (key, metrics) => {
     const pool = REC[key] || REC.oval;
@@ -183,44 +285,6 @@
       .join("\n");
   };
 
-  const notifyUstalar = async (key, source, number, metrics) => {
-    const text = reportText(key, source, metrics);
-    const shop = number || window.SalonDeniz?.WA_NUMBER || "905354069806";
-    const file = source === "foto" ? await canvasFile() : null;
-    const canShareFile =
-      file &&
-      navigator.share &&
-      navigator.canShare &&
-      navigator.canShare({ files: [file] });
-    if (canShareFile) {
-      try {
-        await navigator.share({
-          files: [file],
-          text,
-          title: "Salon Deniz AI Analiz",
-        });
-        setStatus("Analiz ve fotoğraf WhatsApp'a iletildi. Ustaya gönderin.");
-        return;
-      } catch (err) {
-        if (err && err.name === "AbortError") {
-          setStatus("Gönderim iptal edildi. Aşağıdan usta seçebilirsiniz.");
-          return;
-        }
-      }
-    }
-    window.SalonDeniz.openWhatsApp(text, shop);
-    if (file) {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(file);
-      a.download = "salon-deniz-analiz.jpg";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      setStatus("Analiz ustalara gitti. Fotoğraf indirildi; WhatsApp'ta ekleyebilirsiniz.");
-    } else {
-      setStatus("Analiz ustalara WhatsApp ile iletildi.");
-    }
-  };
-
   const renderResult = (key, source = "analiz", metrics) => {
     const info = FACE_COPY[key] || FACE_COPY.oval;
     const recs = pickModels(key, metrics);
@@ -259,7 +323,7 @@
       cards +
       "</div>" +
       "</div>" +
-      "<p>Sonuç ve fotoğraf otomatik WhatsApp ile ustalara iletilir. Telefonda paylaşım ekranından WhatsApp'i seçin.</p>" +
+      "<p>Müşteri yüzü ve önerilen tıraş görselleri tek karede ustalara WhatsApp ile gider. Telefonda paylaşım ekranından WhatsApp'i seçin.</p>" +
       '<div class="ai-lock-actions">' +
       '<button type="button" class="btn btn-gold" id="ai-send-usta">Analizi ve fotoğrafı ustalara gönder</button>' +
       '<button type="button" class="btn btn-gold" data-ai-who="adalettin">Adalettin Ürküt<small>0535 406 98 06</small></button>' +
